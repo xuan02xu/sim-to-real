@@ -15,8 +15,8 @@ kid_policy_node.py — ROS2 外殼: 50 Hz 跑 policy，發布 sensor_msgs/JointS
 
 刻度錨點: ZERO_TICKS (kid_policy_core.py，目前全部 2048) = 腿全直 = Isaac 0 rad
   站姿刻度 = ZERO_TICKS + DIR × SIGN × TPR × Q_STAND (站高 21 cm)，不再用 Parameter.py 的 STAND_GP
-  ★ 「2048 = 全直」尚未在實機量測；如果不對，policy 的每個觀測和目標都會偏同樣的量
-    (訓練只隨機了 ±1°)。
+  「2048 = 全直」已在實機量測確認 (2026-12-09)；換馬達或重裝後要再量，偏差超過 ±1° (訓練範圍)
+    policy 的每個觀測和目標都會偏同樣的量。
 
 執行: python3 kid_policy_node.py   (設定都在下面，不吃命令列參數)
 """

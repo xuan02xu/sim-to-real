@@ -161,7 +161,7 @@ class KidPolicy:
 #
 #   tick = ZERO_TICKS[id] + DIR[id] × S[j] × TPR × q_isaac
 #   ZERO_TICKS = Isaac 0 rad (URDF 零點 = 腿全直、腳掌水平、腳尖朝前，已用 URDF FK 確認) 時的實機刻度
-#   ★ 目前假設全部是 2048，尚未在實機量測
+#   全部 2048 = 雙腿全直，已在實機量測確認 (2026-12-09)
 # ===========================================================================
 ZERO_TICKS = {m: 2048 for m in LEG_MOTOR_IDS}
 
