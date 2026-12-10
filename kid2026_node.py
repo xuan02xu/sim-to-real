@@ -122,7 +122,7 @@ FLAT_FEET = False
 #   "loopback" : 開迴路，填上一步送出的目標角 (會正回饋震盪，只留著比較)
 #   "feedback" : 閉迴路，訂閱 driver 的 /joint_states (馬達實際位置)
 #                第一次用之前先跑 FEEDBACK_CHECK = True 確認換算方向 (方向錯 = 正回饋，很危險)
-JOINT_OBS_MODE = "feedback"
+JOINT_OBS_MODE = "nominal"
 JOINT_STATES_TOPIC = "/joint_states"        # driver_node.py 發的實際位置 (刻度)，每 20 ms 一筆
 JOINT_VEL_TOPIC = "/joint_velocities"       # driver_node.py 發的實際速度 (要開 read_velocity:=true，否則全是 0)
 # joint_vel 從哪裡來："diff" = 兩筆 /joint_states 的位置差分 (1 刻度 / 20 ms ≈ 0.077 rad/s)
@@ -134,7 +134,7 @@ JOINT_TRACK_ERR_RAD = 0.5       # policy 跑的時候，實際角度跟上一步
 FEEDBACK_CHECK = False          # True = 只印回讀換算結果，不發任何馬達指令 (確認換算方向用，見檔頭說明)
 
 # IMU (觀測的 base_ang_vel、projected_gravity)
-IMU_MODE = "on"                 # "on" = 用 IMU；"off" = 假設值 (不晃、站直)
+IMU_MODE = "off"                 # "on" = 用 IMU；"off" = 假設值 (不晃、站直)
 IMU_TOPIC = "/package/sensorpackage"   # unified_sensor_node 發的 tku_msgs/SensorPackage
 IMU_TIMEOUT_S = 0.15            # 超過這麼久沒新資料 → policy 暫停回站姿 (IMU 每 50 ms 一筆，0.15 s = 連掉 2 筆)
 IMU_START_TILT_DEG = 10.0       # policy 開始 (或暫停後重新開始) 時，前傾 / 右傾要在這個角度內
@@ -146,8 +146,8 @@ IMU_FALL_TILT_DEG = 40.0        # policy 跑的時候傾斜超過這個 → 當�
 #     俯視逆時針轉 → 角速度 z 要為正
 #   方向反了就把正負號改成 -1；前傾跑到「右傾」那欄，就把 "pitch" / "roll" 對調
 #   陀螺儀的軸跟著這三行自動推 (roll ↔ gyr_x、pitch ↔ gyr_y、yaw ↔ gyr_z)，不用另外設定
-IMU_FORWARD = ("pitch", +1)     # 2026-10-21 實測：往前傾 pitch 為正
-IMU_RIGHT = ("roll", -1)        # 2026-10-21 實測：往左傾 roll 為正 → 右傾 = −roll
+IMU_FORWARD = ("pitch", -1)     # 2026-10-21 實測：往前傾 pitch 為正
+IMU_RIGHT = ("roll", +1)        # 2026-10-21 實測：往左傾 roll 為正 → 右傾 = −roll
 IMU_LEFT_TURN = ("yaw", +1)     # 2026-10-21 實測：俯視逆時針 yaw 為正
 # 角速度 (觀測的 base_ang_vel) 從哪裡來
 #   "gyr"  : 陀螺儀 gyr_x/y/z (建議；需要新版 tku_msgs)
@@ -160,7 +160,7 @@ IMU_GYR_UNIT = "deg"
 # 陀螺儀 (gyr_x, gyr_y, gyr_z) 各自的正負號。2026-10-21 IMU_CHECK 實測：三軸都跟歐拉角的變化率反號
 #   (「陀螺儀換算」和「差分」60 組全部反號、大小比 ≈ 1) → (-1, -1, -1)。
 #   確認方法：IMU_CHECK 動機器人時，「陀螺儀換算」和「差分」每一軸都要同號、大小接近。
-IMU_GYR_SIGN = (-1, -1, -1)
+IMU_GYR_SIGN = (+1, +1, -1)
 IMU_CHECK = False               # True = 只印 IMU 換算結果，不發任何馬達指令 (確認上面的對應用)
 ROS2_WS = os.path.expanduser("~/ros2_kid")     # tku_msgs (IMU 的訊息型別) 編在這個 ROS2 工作區
 # IMU 的 node 是相對模式：收到 /sensorset reset 時會把「當下」當成 0°。歸零時機器人要站直，否則重力方向整個偏掉
@@ -260,10 +260,10 @@ class TerminalKeys:
 
 
 class StatusPanel:
-    """終端機最下面固定幾行，原地刷新狀態 ([POLICY] / [REPLAY] / [FEEDBACK_CHECK] / [IMU_CHECK])。
+    """終端機最上面固定幾行，原地刷新狀態 ([POLICY] / [REPLAY] / [FEEDBACK_CHECK] / [IMU_CHECK])。
 
-    用 ANSI 捲動區 (DECSTBM)：第 1 ~ H-n 行是捲動區，一般 log (警告、按鍵、暫停…) 照樣在那裡往上捲；
-    最下面 n 行留給狀態，每次覆寫。stdout 不是終端機 (例如導到檔案) 時 enabled = False，呼叫端改用 logger 印。
+    用 ANSI 捲動區 (DECSTBM)：第 n+1 ~ H 行是捲動區，一般 log (警告、按鍵、暫停…) 照樣在那裡往上捲；
+    最上面 n 行留給狀態，每次覆寫。stdout 不是終端機 (例如導到檔案) 時 enabled = False，呼叫端改用 logger 印。
     """
 
     def __init__(self, stream=sys.stdout):
@@ -305,26 +305,36 @@ class StatusPanel:
         self.size = (cols, lines)
         buf += "\0337"                                   # 存游標 (在捲動區裡)
         for i, r in enumerate(rows):
-            buf += f"\033[{lines - n + 1 + i};1H\033[2K{r}"
+            buf += f"\033[{1 + i};1H\033[2K{r}"
         buf += "\0338"                                   # 游標回捲動區
         self.out.write(buf)
         self.out.flush()
 
     def _reserve(self, n, lines):
-        """保留最下面 n 行。變多 → 整個畫面先往上捲騰出空間 (舊 log 跟著上移，不會被蓋)；變少 → 清掉多出來的行。"""
+        """保留最上面 n 行，第 n+1 ~ H 行是捲動區。
+        變多 k 行 → 捲動區內容先往上捲 k 行、游標跟著上移，再把游標夾在新捲動區的第一行以下
+                    (最舊的幾行 log 會被狀態蓋掉，最新的 log 和游標位置保留)；
+        變少 → 清掉讓出來的行，游標不動。"""
         old = self.n if self.size is not None and self.size[1] == lines else 0
-        buf = "\0337\033[r"                              # 存游標、先還原成整個畫面捲動
+        buf = ""
+        if old == 0:
+            buf += "\0337\033[r\0338"                    # 第一次 / 換了視窗高度：先確定是整個畫面捲動，游標不動
         if n > old:
-            buf += f"\033[{lines};1H" + "\n" * (n - old)
+            k = n - old
+            buf += f"\033[{k}S\033[{k}A"                 # 捲動區往上捲 k 行 (游標不動)，游標再上移 k 行 (到頂會停)
+            buf += "\0337"
+            buf += f"\033[{n + 1};{lines}r"              # 新捲動區 (這個指令會把游標移到左上角)
+            # 回到剛才的位置；若落在狀態區 (第 1~n 行)，先下 k 再上 k → 夾在捲動區第一行 (第 n+1 行)
+            buf += f"\0338\033[{k}B\033[{k}A"
         else:
-            buf += "".join(f"\033[{r};1H\033[2K" for r in range(lines - old + 1, lines - n + 1))
-        buf += f"\033[1;{lines - n}r"                     # 新捲動區 (這個指令會把游標移到左上角)
-        buf += f"\033[{lines - n};1H" if n > old else "\0338"
+            buf += "\0337"
+            buf += "".join(f"\033[{r};1H\033[2K" for r in range(n + 1, old + 1))
+            buf += f"\033[{n + 1};{lines}r\0338"
         self.n = n
         return buf
 
     def close(self):
-        """還原捲動區，游標移到最底下，之後的輸出接在狀態下面。"""
+        """還原捲動區，游標移到最底下，之後的輸出從最下面接著印 (狀態留在最上面)。"""
         if self.enabled and self.n:
             lines = shutil.get_terminal_size()[1]
             self.out.write(f"\033[r\033[{lines};1H\n")
@@ -340,7 +350,7 @@ def key_label(key):
 class Kid2026Node(Node):
     def __init__(self):
         super().__init__("kid2026_policy")
-        self.panel = StatusPanel()        # [POLICY] / [REPLAY] / CHECK 狀態在終端機最下面原地刷新
+        self.panel = StatusPanel()        # [POLICY] / [REPLAY] / CHECK 狀態在終端機最上面原地刷新
         if IMU_MODE not in ("on", "off"):
             raise ValueError(f"IMU_MODE 要是 'on' 或 'off'，現在是 {IMU_MODE!r}")
         if IMU_CHECK and IMU_MODE != "on":
@@ -530,7 +540,7 @@ class Kid2026Node(Node):
         return f"前傾{fwd:+5.1f}° 右傾{right:+5.1f}° 重力={r2(g)} 角速度={r2(w)}"
 
     def _status(self, text):
-        """週期性的狀態：終端機 → 最下面原地刷新；不是終端機 → 照舊用 logger 一筆一筆印。"""
+        """週期性的狀態：終端機 → 最上面原地刷新；不是終端機 → 照舊用 logger 一筆一筆印。"""
         if self.panel.enabled:
             self.panel.show(text)
         else:
@@ -789,7 +799,7 @@ class Kid2026Node(Node):
             return
         self.key = key
         if self.panel.enabled:
-            return                        # 終端機模式：指令已經顯示在最下面的 [POLICY] 狀態，不另外印 [鍵盤] 行
+            return                        # 終端機模式：指令已經顯示在最上面的 [POLICY] 狀態，不另外印 [鍵盤] 行
         c = self.cmd
         what = f"{key_label(key)} → vx={c[0]:+.2f} vy={c[1]:+.2f} wz={c[2]:+.2f}" if key else "放開 → 站立"
         if self.n < self.hold_steps or self.ctrl.k < self.policy_stand_steps:
@@ -900,7 +910,7 @@ def _ensure_ws_sourced():
 
 
 def main():
-    # 終端機模式：畫面只留最下面的狀態列，ROS log 不印到畫面 (照樣寫進 ~/.ros/log/ 的 log 檔)
+    # 終端機模式：畫面只留最上面的狀態列，ROS log 不印到畫面 (照樣寫進 ~/.ros/log/ 的 log 檔)
     quiet = StatusPanel.usable()
     rclpy.init(args=["--ros-args", "--disable-stdout-logs"] if quiet else None)
     node = Kid2026Node()
